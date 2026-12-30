@@ -2631,7 +2631,7 @@ function said(words,ans){
 /* ================= quién es este dispositivo ================= */
 const link=/^#sala=([a-z0-9]+)\.([a-z0-9]+)\.(\d)$/.exec(location.hash);
 const HOST=!link;
-const BROKERS=store('broker')||['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const BROKERS=store('broker')||['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 let room=HOST?store('room'):{id:link[1],key:link[2],b:+link[3]};
 if(!room?.id)room={id:rid(16),key:rid(26),b:0};
 let pid=store('pid');if(!pid){pid=rid(12);store('pid',pid)}
