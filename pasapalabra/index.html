@@ -2631,7 +2631,7 @@ function said(words,ans){
 /* ================= quién es este dispositivo ================= */
 const link=/^#sala=([a-z0-9]+)\.([a-z0-9]+)\.(\d)$/.exec(location.hash);
 const HOST=!link;
-const BROKERS=store('broker')||['wss://mqtt.eclipseprojects.io:443/mqtt','wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const BROKERS=store('broker')||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 let room=HOST?store('room'):{id:link[1],key:link[2],b:+link[3]};
 if(!room?.id)room={id:rid(16),key:rid(26),b:0};
 let pid=store('pid');if(!pid){pid=rid(12);store('pid',pid)}
@@ -2669,7 +2669,7 @@ function pub(topic,obj){
 async function open(m){try{return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:m.slice(0,12)},await getKey(),m.slice(12))))}catch{return null}}
 function connect(b){
   const c=mqtt.connect(BROKERS[b],{clientId:'pp'+rid(14),reconnectPeriod:2000,connectTimeout:6000,keepalive:30});cli=c;let ever=false;
-  const t=setTimeout(()=>{if(!ever&&HOST){c.end(true);const nb=(b+1)%BROKERS.length;room.b=nb;connect(nb);net('Buscando conexión para los celulares…')}},8000);
+  const t=setTimeout(()=>{if(!ever&&HOST){c.end(true);const nb=(b+1)%BROKERS.length;room.b=nb;connect(nb);net('Buscando conexión para los celulares…')}},5000);
   c.on('connect',()=>{if(cli!==c)return;ever=true;clearTimeout(t);online=true;net('');
     c.subscribe(HOST?T.in():T.st(),()=>{if(HOST){room.b=b;store('room',room);cast();render(true)}else hello()})});
   c.on('close',()=>{if(cli!==c)return;online=false;if(ever||!HOST)net(HOST?'Los celulares perdieron la conexión. Reintentando…':'Conectando con la tablet…')});
