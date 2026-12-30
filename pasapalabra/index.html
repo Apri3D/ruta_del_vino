@@ -110,6 +110,12 @@ details>*:not(summary){margin-bottom:12px}
 #buzz:active{transform:translateY(8px);box-shadow:0 4px 0 #7d1210,0 0 0 12px var(--up)}
 #buzz:disabled{background:var(--up);box-shadow:0 0 0 12px var(--deep);color:var(--soft)}
 #buzz.mine{background:var(--sun);color:var(--dk);box-shadow:0 0 0 12px var(--ink)}
+.ps img{width:1.5em;height:1.5em;border-radius:50%;object-fit:cover;vertical-align:-.42em;margin:0 .4em 0 -.45em}
+.selfie{display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;align-items:center}
+.selfie .r{width:132px;height:132px;border-radius:50%;background:var(--up);overflow:hidden;display:grid;place-items:center;color:var(--soft);font-weight:700;font-size:14px;text-align:center}
+.selfie video,.selfie img{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.selfie img{transform:none}
+.selfie div+div{display:grid;gap:8px}
+.mc{display:flex;gap:4px;align-items:center}.mc button{white-space:nowrap;background:none;color:var(--soft);font-size:14px;padding:4px 8px;min-height:44px}.mc .live{color:var(--dk);background:var(--ok)}
 .pickt{display:grid;gap:10px}.pickt button{text-align:left;color:var(--dk);font:400 22px/1.2 "Lilita One",Nunito,sans-serif;min-height:60px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:10px}.seg button{min-height:74px;text-align:left;line-height:1.2;font-size:15px}
 .seg b{display:block;font:400 21px/1.1 "Lilita One",Nunito,sans-serif}.seg .sel{background:var(--sun);color:var(--dk)}
@@ -2653,6 +2659,11 @@ const ques=(p,i=p.i)=>byId(p.q[i]);
 const curQ=()=>S.bz?byId(S.bz.q[S.bz.i]):ques(S.pl[S.cur]);
 const cnt=(p,k)=>[...p.st].filter(x=>x===k).length;
 const rank=()=>S.pl.map((p,i)=>S.bz?{p,i,ok:p.pts,no:0}:{p,i,ok:cnt(p,'1'),no:cnt(p,'2')}).sort((a,b)=>b.ok-a.ok||a.no-b.no||(b.p.left||0)-(a.p.left||0));
+const holder=tid=>{const id=S.mics?.[tid];return id&&S.ps.some(p=>p.id===id&&p.on&&p.team===tid)?id:null};
+const talking=()=>S.ph==='play'?S.pl[S.cur]?.id:S.ph==='hit'?S.pl[S.bz.hit.t]?.id:null; // equipo que tiene la palabra
+const qKey=()=>S.bz?'b'+S.bz.i+'.'+(S.bz.hit?.id||'')+'.'+(S.last?.id||0):S.cur+'.'+S.pl[S.cur]?.i+'.'+(S.last?.id||0);
+const JPG=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+let PICS=HOST?store('pics')||{}:{};
 const nameOf=id=>S.ps.find(p=>p.id===id)?.name||'';
 const colOf=tid=>{const i=S.cfg.teams.findIndex(t=>t.id===tid);return COL[(i<0?0:i)%COL.length]};
 
@@ -2722,7 +2733,7 @@ function rotate(N){
 const flat=N=>{const o={...N};delete o.prev;delete o.vr;if(o.ph==='var')o.ph='pause';return o};
 const remember=()=>{const u=JSON.stringify(flat({...S,bz:S.bz&&{...S.bz,left:Math.round(bzRest())},pl:S.pl.map((p,i)=>S.bz?p:({...p,left:Math.round(rest(i))}))}));undo.push(u);if(undo.length>30)undo.shift();return u};
 // al volver atrás no se pierden los celulares que entraron mientras tanto
-const swap=(N,o)=>{const keep={prev:N.prev,n:N.n,ps:N.ps,mod:N.mod,cfg:N.cfg,own:N.own};for(const k in N)delete N[k];Object.assign(N,o,keep)};
+const swap=(N,o)=>{const keep={mics:N.mics,prev:N.prev,n:N.n,ps:N.ps,mod:N.mod,cfg:N.cfg,own:N.own};for(const k in N)delete N[k];Object.assign(N,o,keep)};
 function draw(n){
   let used=[...(S.used||[])];const cq={},qs=Array.from({length:n},()=>[]);
   for(const l of L){
@@ -2821,8 +2832,16 @@ function handle(m){
         let q=N.ps.find(x=>x.id===m.pid);if(!q){q={id:m.pid};N.ps.push(q)}
         Object.assign(q,{name,team,on:1,seen:Date.now()});
         N.mod??=m.pid;
+        for(const k in N.mics||{})if(N.mics[k]===m.pid&&k!==team)delete N.mics[k];
       });break}
-    case'mod':if(p&&S.ph!=='play'&&S.ph!=='open'&&S.ph!=='hit'||p&&!S.mod)commit(N=>{N.mod=m.pid});break;
+    case'pic':if(typeof m.d==='string'&&m.d.length<90000&&JPG.test(m.d)){PICS[m.pid]=m.d;const ids=Object.keys(PICS);if(ids.length>24)delete PICS[ids[0]];store('pics',PICS);render(true)}break;
+    case'mic':if(p?.team)commit(N=>{N.mics??={};if(m.on)N.mics[p.team]=m.pid;else if(N.mics[p.team]===m.pid)delete N.mics[p.team]});break;
+    case'say':{
+      const t=talking();if(!p||!t||p.team!==t||holder(t)!==m.pid||m.q!==qKey()||!Array.isArray(m.w))break;
+      heard={n:S.n,t:String(m.d||'').slice(-80)};drawHeard();if(m.f)cast();
+      judgeWords(m.w.slice(-14).map(String));break}
+    case'free':if(boss&&!running()&&S.ph!=='hit')commit(N=>{N.mod='host'});break;
+    case'mod':if(p&&S.ph!=='play'&&S.ph!=='open'&&S.ph!=='hit'||p&&!S.ps.some(x=>x.id===S.mod&&x.on))commit(N=>{N.mod=m.pid});break;
     case'buzz':if(m.i===S.bz?.i)buzz(m.pid);break;
     case'tname':cfg(c=>{const t=c.teams.find(x=>x.id===m.id);if(t)t.name=String(m.v).slice(0,18)});break;
     case'tadd':cfg(c=>{if(c.teams.length<10)c.teams.push({id:rid(6),name:'Equipo '+(c.teams.length+1)})});break;
@@ -2845,11 +2864,44 @@ function hearing(raw,final){
   const w=toks(raw);
   if(qn!==S.n){qn=S.n;buf=[];skip=part.length}
   const fr=w.slice(skip);part=final?[]:w;if(final)skip=Math.max(0,skip-w.length);
-  if(S.ph!=='play'&&S.ph!=='hit')return;
+  if(S.ph!=='play'&&S.ph!=='hit'||holder(talking()))return; // si el equipo tiene su micrófono, manda ese
   const all=[...buf,...fr];if(final)buf=all.slice(-12);
   if(fr.length){heard={n:S.n,t:raw.trim().split(/\s+/).slice(-8).join(' ')};drawHeard();if(final)cast()}
-  if(said(all,curQ().a))DO.ok();
-  else if(!S.bz&&/(^| )PAS[AO] PALABRA( |$)/.test(all.join(' '))&&now()-passAt>1500){passAt=now();act('3')}
+  judgeWords(all);
+}
+function judgeWords(w){
+  if(said(w,curQ().a))DO.ok();
+  else if(!S.bz&&/(^| )PAS[AO] PALABRA( |$)/.test(w.join(' '))&&now()-passAt>1500){passAt=now();act('3')}
+}
+/* micrófono en el celular: escucha solo cuando su equipo tiene la palabra y manda texto, nunca audio */
+let pr=null,prOn=false,prT='',prBase=0,prQ='',prSent=0,prLate=0;
+function prText(rs){ // Android a veces repite lo anterior dentro de cada resultado
+  const o=[];for(let i=0;i<rs.length;i++){const t=rs[i][0].transcript.trim();if(!t)continue;if(o.length&&norm(t).startsWith(norm(o[o.length-1])))o[o.length-1]=t;else o.push(t)}return o.join(' ')}
+function prSend(f){
+  const w=toks(prT).slice(prBase);if(!w.length)return;
+  prSent=now();send('say',{q:prQ,w:w.slice(-14),d:prT.split(/\s+/).slice(-Math.min(8,w.length)).join(' '),f});
+}
+const myMic=()=>!HOST&&S&&mine()?.team&&S.mics?.[mine().team]===pid;
+function phoneMic(){
+  if(HOST||!SR||!S)return;
+  const want=myMic()&&talking()===mine().team;
+  if(want){const q=qKey();if(q!==prQ){prQ=q;prBase=toks(prT).length}}
+  if(want&&!prOn){
+    pr=new SR();pr.lang='es-AR';pr.continuous=true;pr.interimResults=true;prT='';prBase=0;prOn=true;
+    pr.onresult=e=>{prT=prText(e.results);const f=e.results[e.results.length-1].isFinal;clearTimeout(prLate);const d=120-(now()-prSent);if(f||d<=0)prSend(f);else prLate=setTimeout(()=>prSend(false),d)};
+    pr.onerror=e=>{if(/not-allowed|service|audio-capture/.test(e.error)){send('mic',{on:0});net('Este celular no dio permiso para el micrófono.');setTimeout(()=>net(''),7000)}};
+    const me=pr;pr.onend=()=>{if(pr!==me)return;prOn=false;prT='';prBase=0;setTimeout(phoneMic,200)};
+    try{pr.start()}catch{prOn=false}
+  }else if(!want&&prOn){const x=pr;pr=null;prOn=false;prT='';prBase=0;try{x.abort()}catch{}}
+}
+function micToggle(){
+  if(myMic()){send('mic',{on:0});return}
+  if(!SR){net('Este navegador no reconoce voz. Probá con Chrome.');setTimeout(()=>net(''),7000);return}
+  const t=new SR();let ok=false;t.lang='es-AR'; // primera vez: pide el permiso
+  t.onstart=()=>{ok=true;setTimeout(()=>{try{t.abort()}catch{}},250)};
+  t.onerror=e=>{if(/not-allowed|service|audio-capture/.test(e.error)){ok=false;net('Hay que permitir el micrófono para usarlo.');setTimeout(()=>net(''),7000)}};
+  t.onend=()=>{if(ok)send('mic',{on:1})};
+  try{t.start()}catch{}
 }
 function drawHeard(){for(const e of document.querySelectorAll('[data-h]'))e.textContent=heard.n===S.n&&(S.ph==='play'||S.ph==='hit')&&heard.t?'Escuché: “'+heard.t+'”':''}
 function mic(){
@@ -2875,12 +2927,31 @@ async function cam(){
 }
 const qrOn=()=>qrOpen||(S.ph==='lobby'&&!camOn());
 function place(){
-  const w=$('#wheel'),on=HOST&&camOn()&&w&&S.ph!=='var'&&!qrOn();V.hidden=!on;if(!on)return;
+  const w=$('#wheel'),on=HOST&&camOn()&&w&&S.ph!=='var'&&!qrOn()&&!(S.ph==='hit'&&PICS[S.bz.hit.id]);V.hidden=!on;if(!on)return;
   const b=w.getBoundingClientRect(),k=Math.min(b.width,b.height)/200,d=141*k;
   V.style.cssText=`width:${d}px;height:${d}px;left:${b.left+b.width/2-d/2}px;top:${b.top+b.height/2-d/2}px`;
   if(V.paused)V.play().catch(()=>{});
 }
 new ResizeObserver(()=>place()).observe(document.body);
+
+/* ================= selfies ================= */
+let myPic=HOST?null:store('pic'),sf=null;
+const sfOff=()=>{sf?.getTracks().forEach(t=>t.stop());sf=null};
+function shrink(src,w,h){const c=document.createElement('canvas'),k=Math.min(w,h);c.width=c.height=260;const x=c.getContext('2d');if(sf){x.translate(260,0);x.scale(-1,1)}x.drawImage(src,(w-k)/2,(h-k)/2,k,k,0,0,260,260);myPic=c.toDataURL('image/jpeg',.72);store('pic',myPic)}
+async function selfie(){
+  if(sf){const v=$('#sv');if(v?.videoWidth){shrink(v,v.videoWidth,v.videoHeight);sfOff();render(true)}return}
+  try{sf=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:640}}});render(true)}
+  catch{$('#sfile')?.click()}
+}
+document.addEventListener('change',e=>{if(e.target.id!=='sfile')return;const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{shrink(i,i.naturalWidth,i.naturalHeight);URL.revokeObjectURL(u);render(true)};i.src=u});
+const selfieV=()=>`<div class="selfie"><div class="r">${sf?'<video id="sv" playsinline muted autoplay></video>':myPic&&JPG.test(myPic)?`<img src="${myPic}" alt="Tu selfie">`:'Tu cara acá'}</div><div><button class="${sf?'sun':''}" data-ui="selfie">${sf?'Sacar la foto':myPic?'Sacar otra':'Sacarme una selfie'}</button><p style="font-size:15px;color:var(--soft)">Aparece en la tele cuando te toca.</p></div><input type="file" id="sfile" accept="image/*" capture="user" hidden></div>`;
+function faces(ids,col){
+  const a=ids.filter(i=>PICS[i]).slice(0,6),n=a.length;if(!n)return'';
+  const R=[0,69,33,31,28.5,23.5,22][n],D=[0,0,35,37,41,45,47][n];
+  return a.map((id,i)=>{const t=i/n*2*Math.PI-(n===2?Math.PI:Math.PI/2),x=D*Math.cos(t),y=D*Math.sin(t);
+    return `<clipPath id="f${i}"><circle cx="${x}" cy="${y}" r="${R}"/></clipPath><image href="${PICS[id]}" x="${x-R}" y="${y-R}" width="${2*R}" height="${2*R}" preserveAspectRatio="xMidYMid slice" clip-path="url(#f${i})"/>${n>1?`<circle cx="${x}" cy="${y}" r="${R}" fill="none" stroke="${col}" stroke-width="1.8"/>`:''}`}).join('');
+}
+const team=tid=>S.ps.filter(p=>p.team===tid).map(p=>p.id);
 
 /* ================= sonido ================= */
 let ac=null;
@@ -2930,12 +3001,13 @@ function qrSvg(){
   return `<rect x="-53" y="-53" width="106" height="106" rx="5" fill="#fff"/><path transform="translate(-47 -47) scale(${k})" d="${d}" fill="#290a2d" shape-rendering="crispEdges"/>`;
 }
 const ring=c=>`<circle r="73" fill="none" stroke="#57205c" stroke-width="3.4"/><circle id="ring" r="73" fill="none" stroke="${c||'#ffd23f'}" stroke-width="3.4" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90)"/>`;
-const peopleV=()=>`<div class="ps">${S.ps.filter(p=>p.team||p.id===S.mod).map(p=>`<span class="${p.on?'':'off'}" style="background:${p.team?colOf(p.team):'var(--soft)'}">${h(p.name)}</span>`).join('')}</div>`;
+const peopleV=()=>`<div class="ps">${S.ps.filter(p=>p.team||p.id===S.mod).map(p=>`<span class="${p.on?'':'off'}" style="background:${p.team?colOf(p.team):'var(--soft)'}">${HOST&&PICS[p.id]?`<img src="${PICS[p.id]}" alt="">`:''}${h(p.name)}</span>`).join('')}</div>`;
 function lastV(){const l=S.last;if(!l||l.k==='x')return'';
   const t=S.bz?{'1':'¡Correcto! '+l.a,'2':'Nadie acertó. Era '+l.a,t:'Era '+l.a}[l.k]:{'1':'¡Correcto! '+l.a,'2':'No era. Respuesta: '+l.a,'3':'¡Pasa palabra!',t:'Se terminó el tiempo de '+S.pl[l.p]?.name}[l.k];
   return `<p class="last f" style="background:${{'1':'var(--ok)','2':'var(--no)','3':'var(--pass)',t:'var(--sun)'}[l.k]}">${h(t)}</p>`}
+let split=false;
 function scoreV(){
-  const m=S.pl.length>3&&(camOn()||S.pl.length>5);
+  const m=S.pl.length>3&&(split||S.pl.length>5);
   return `<div class="score ${m?'many':''}">${S.pl.map((p,i)=>S.bz
     ?`<div style="--c:${p.col}" class="${S.bz.hit?.t===i?'lit':S.bz.out.includes(i)?'outq':''}"><span><i></i>${h(p.name)}</span><span></span><span>${p.pts}</span></div>`
     :`<div style="--c:${p.col}" class="${i===S.cur&&S.ph!=='end'?'on':p.done?'out':''}"><span>${h(p.name)}</span><span>${cnt(p,'1')}${m?'':' de 27'}</span><span data-t="${i}">${mmss(rest(i))}</span></div>`).join('')}</div>`}
@@ -2946,25 +3018,27 @@ function varB(){const v=S.vr;return btn('yes','Vale','ok')+btn('nope','No vale',
 const canL=()=>HOST?canLast():S.canL,canU=()=>HOST?undo.length>0:S.canU;
 
 function tvV(){
-  const q=S.pl.length&&S.ph!=='end'?curQ():null,p=S.bz?null:S.pl[S.cur],camera=camOn(),mod=S.mod&&nameOf(S.mod)?`<p class="mod">Modera ${h(nameOf(S.mod))}</p>`:'';
+  const q=S.pl.length&&S.ph!=='end'?curQ():null,p=S.bz?null:S.pl[S.cur],camera=camOn(),hm=talking()&&holder(talking()),mod=S.mod&&nameOf(S.mod)?`<p class="mod">Modera ${h(nameOf(S.mod))}${hm?' · Micrófono de '+h(nameOf(hm)):''}</p>`:'';
+  const win=S.ph==='end'&&winner()!=='¡Empate!'?rank()[0].p:null,fc=S.ph==='lobby'||S.ph==='var'||camera&&S.ph!=='hit'?'':S.ph==='hit'?faces([S.bz.hit.id],COL[0]):S.ph==='end'?(win?faces(team(win.id),win.col):''):S.bz?'':faces(team(p.id),p.col);
+  const cen=camera||!!fc;split=cen;
   let mid='',side,lamp='';
   const clock=(name,col,t,sub)=>`<text y="-26" font-size="${Math.min(15,190/Math.max(8,name.length))}" fill="${col}">${h(name)}</text><text id="big" y="4" font-size="44" fill="#fff4e0">${t}</text><text y="36" font-size="11" fill="#e2c3dc">${sub}</text>`;
   if(S.ph==='lobby'){mid=ring();
     side=`<h1 style="font-size:clamp(40px,11vmin,130px)">Pasa palabra</h1><p class="clue">Escaneá el código con la cámara del celular y entrá al juego.</p>${peopleV()}<p class="mod">${S.cfg.game==='chicharra'?'Chicharra: el primero que aprieta, responde.':'Rueda: un equipo por turno, 27 letras.'}${S.mod&&nameOf(S.mod)?' Modera '+h(nameOf(S.mod))+'.':''}</p>`}
-  else if(S.ph==='end'){const r=rank();mid=camera?ring(r[0].p.col):COPAS;
+  else if(S.ph==='end'){const r=rank();mid=cen?fc+ring(r[0].p.col):COPAS;
     side=`<p class="kind f">${winner()==='¡Empate!'?'Final':'Ganó'}</p><h1 style="font-size:clamp(38px,11vmin,130px);overflow-wrap:anywhere">${h(winner())}</h1>${finalV()}`}
   else if(S.bz){const b=S.bz,hit=S.ph==='hit',c=hit?S.pl[b.hit.t].col:'#ffd23f';
-    mid=camera?ring(c):clock(S.ph==='open'?'¡Aprieten!':hit?'Responde':'Letra',c,S.ph==='ask'||S.ph==='show'?L[b.i]:mmss(bzRest()),`${b.i+1} de 27`);
+    mid=cen?fc+ring(c):clock(S.ph==='open'?'¡Aprieten!':hit?'Responde':'Letra',c,S.ph==='ask'||S.ph==='show'?L[b.i]:mmss(bzRest()),`${b.i+1} de 27`);
     if(hit)lamp=`<div id="lamp" style="--c:${c}"></div>`;
     side=(hit?`<p class="hitn f" style="color:${c}">${h(b.hit.name)}</p>`:S.ph==='ask'?`<p class="kind f">Dedos listos</p><h1 style="font-size:clamp(32px,9vmin,110px)">Viene la ${L[b.i]}</h1>`:'')
       +(S.ph==='open'&&camera?`<p class="tm f" data-b style="font-size:clamp(46px,14vmin,170px);line-height:.95">${mmss(bzRest())}</p>`:'')
       +(S.ph!=='ask'?`<p class="kind f">${kind(q)}</p>${S.opt.show?`<p class="clue">${h(q.c)}</p>`:''}`:'')
       +(hit?'<p class="mod" data-h style="min-height:1.45em"></p>':'')+(S.ph==='show'?lastV():'')+scoreV()+mod}
   else{
-    mid=S.ph==='var'?VAR:camera?ring(p.col):clock(p.name,p.col,mmss(rest(S.cur)),`${cnt(p,'1')} bien · ${cnt(p,'2')} mal`);
+    mid=S.ph==='var'?VAR:cen?fc+ring(p.col):clock(p.name,p.col,mmss(rest(S.cur)),`${cnt(p,'1')} bien · ${cnt(p,'2')} mal`);
     const v=S.vr;
     side=S.ph==='var'?`<p class="kind f">Jugada en revisión</p><p class="clue">${kind(q)}: ${h(q.c)}</p>${v.h?`<p class="clue" style="color:var(--soft)">Se escuchó: “${h(v.h)}”</p>`:''}${v.k==='1'||v.k==='2'?`<p class="last f" style="background:var(--ink)">La respuesta era ${h(q.a)}</p>`:''}`+scoreV()
-    :(camera?`<div class="who f"><span style="color:${p.col}">${h(p.name)}</span><span class="tm" data-t="${S.cur}">${mmss(rest(S.cur))}</span></div>`:'')
+    :(cen?`<div class="who f"><span style="color:${p.col}">${h(p.name)}</span><span class="tm" data-t="${S.cur}">${mmss(rest(S.cur))}</span></div>`:'')
       +(S.ph==='play'?`<p class="kind f">${kind(q)}</p>${S.opt.show?`<p class="clue">${h(q.c)}</p>`:''}<p data-h class="mod" style="min-height:1.45em"></p>`
       :S.ph==='pause'?'<p class="kind f">Pausa</p>':`<p class="kind f">Atención</p><h1 style="font-size:clamp(32px,9vmin,110px);overflow-wrap:anywhere">Juega ${h(p.name)}</h1>`)+lastV()+scoreV()+mod}
   if(qrOn())mid=qrSvg();
@@ -2983,7 +3057,7 @@ function ctlButtons(){
   return S.ph==='play'?btn('ok','Correcto','ok')+btn('pass','Pasa palabra','pa')+btn('no','Error','no')+pk+btn('pause','Pausa')+btn('var','VAR')+un:btn('go',S.ph==='pause'?'Seguir':'Arrancar','sun')+btn('var','VAR')+un+qu;
 }
 function setupV(){const c=S.cfg,opt=(a,v)=>a.map(([k,t])=>`<option value="${k}" ${String(k)===String(v)?'selected':''}>${t}</option>`).join('');
-  return `<section id="ctl"><div class="top"><h1>Armar la partida</h1>${HOST?'<button data-ui="cfg">Listo</button>':''}</div>
+  return `<section id="ctl">${HOST?'':headV(mine())}<div class="top"><h1>Armar la partida</h1>${HOST?'<button data-ui="cfg">Listo</button>':''}</div>
 <div class="seg"><button class="${c.game==='rueda'?'sel':''}" data-game="rueda"><b>Rueda</b>Por turnos, cada equipo con su reloj</button><button class="${c.game==='chicharra'?'sel':''}" data-game="chicharra"><b>Chicharra</b>Todos juntos, responde el que aprieta primero</button></div>
 <div><label>Equipos o jugadores</label>${c.teams.map((t,i)=>`<div class="team"><input id="n-${h(t.id)}" data-tn="${h(t.id)}" maxlength="18" aria-label="Nombre ${i+1}" value="${h(t.name)}" style="border-color:${COL[i%10]}"><button data-tdel="${h(t.id)}" aria-label="Quitar ${h(t.name)}" ${c.teams.length<2?'disabled':''}>✕</button></div>`).join('')}${c.teams.length<10?'<button data-c="tadd">Agregar equipo</button>':''}</div>
 ${S.ps.length?`<div><label>Celulares conectados</label>${peopleV()}</div>`:''}
@@ -2991,6 +3065,7 @@ ${c.game==='rueda'?`<div class="two"><div><label for="secs">Tiempo por equipo</l
 <label class="chk"><input type="checkbox" id="rot" data-set="rot" ${c.rot?'checked':''}>El moderador rota: siempre alguien de otro equipo</label>`
 :`<div><label for="bz">Tiempo para apretar</label><select id="bz" data-set="bz">${opt([[10,'10 segundos'],[15,'15 segundos'],[20,'20 segundos'],[30,'30 segundos'],[45,'45 segundos']],c.bz)}</select></div>`}
 <label class="chk"><input type="checkbox" id="show" data-set="show" ${c.show?'checked':''}>Mostrar la definición en la tele</label>
+${!HOST&&c.game==='chicharra'?'<div><button data-c="free">Que modere la tablet, así yo también juego</button><p style="font-size:15px;color:var(--soft);margin-top:6px">Quien modera no puede apretar la chicharra.</p></div>':''}
 <button class="sun f" style="min-height:72px;font-size:26px" data-do="start">Repartir y empezar</button>
 <details id="mine"><summary>Preguntas propias de la familia</summary><p>Apodos, anécdotas, lugares. Salen antes que las demás.</p>
 <div style="display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px"><select id="ol" aria-label="Letra">${L.map(l=>`<option>${l}</option>`).join('')}</select><input id="oa" placeholder="Respuesta" aria-label="Respuesta" maxlength="40"></div>
@@ -2999,22 +3074,22 @@ ${S.own.map(o=>`<div class="own"><span><b>${h(o.l)} · ${h(o.a)}</b><br>${h(o.c)
 
 /* --- celulares --- */
 let nameD=store('name')||'';
-function joinV(){return `<section id="ctl"><h1>Entrar al juego</h1><div><label for="myname">Tu nombre</label><input id="myname" maxlength="18" autocomplete="off" value="${h(nameD)}"></div>
+function joinV(){return `<section id="ctl"><h1>Entrar al juego</h1><div><label for="myname">Tu nombre</label><input id="myname" maxlength="18" autocomplete="off" value="${h(nameD)}"></div>${selfieV()}
 <div class="pickt"><label style="margin:0">¿Con quién jugás?</label>${S.cfg.teams.filter(t=>t.id!==pid).map(t=>`<button data-team="${h(t.id)}" style="background:${colOf(t.id)}">${h(t.name)}</button>`).join('')}
 ${S.ph==='lobby'?'<button data-team="solo" style="background:var(--ink)">Juego por mi cuenta</button>':''}<button data-team="" style="background:var(--up);color:var(--ink)">Solo miro o modero</button></div></section>`}
 function headV(me){const c=me.team?colOf(me.team):'var(--soft)',t=S.cfg.teams.find(x=>x.id===me.team)?.name;
-  return `<div class="top"><span class="f" style="color:${c}">${h(me.name)}${t&&t!==me.name?' · '+h(t):''}</span><button class="min" style="background:none;color:var(--soft);font-size:14px" data-ui="rejoin">Cambiar</button></div>`}
+  return `<div class="top"><span class="f" style="color:${c}">${h(me.name)}${t&&t!==me.name?' · '+h(t):''}</span><span class="mc">${me.team&&SR?`<button class="${myMic()?'live':''}" data-ui="pmic">${myMic()?'Micro sí':'Micro no'}</button>`:''}<button data-ui="rejoin">Cambiar</button></span></div>`}
 function playerV(me){
-  const free=S.ph!=='play'&&S.ph!=='open'&&S.ph!=='hit',take=(free||!S.mod)?'<button data-c="mod">Quiero moderar yo</button>':'';
+  const free=S.ph!=='play'&&S.ph!=='open'&&S.ph!=='hit',take=(free||!S.ps.some(p=>p.id===S.mod&&p.on))?'<button data-c="mod">Quiero moderar yo</button>':'';
   let mid;
-  if(S.ph==='lobby')mid=`<h1>¡Ya estás adentro!</h1><p>Mirá la tele. ${S.mod?'Arranca cuando '+h(nameOf(S.mod))+' reparta las preguntas.':''}</p>${peopleV()}`;
+  if(S.ph==='lobby')mid=`<h1>¡Ya estás adentro!</h1><p>Mirá la tele. ${nameOf(S.mod)?'Arranca cuando '+h(nameOf(S.mod))+' reparta las preguntas.':''}</p>${peopleV()}${me.team&&SR?`<button class="${myMic()?'ok':''}" data-ui="pmic" style="min-height:72px">${myMic()?'Este celular es el micrófono del equipo. Tocá para apagarlo':holder(me.team)?'Pasar el micrófono del equipo a este celular':'Usar este celular como micrófono del equipo'}</button><p style="color:var(--soft);font-size:15px">Uno por equipo. Escucha solo cuando les toca responder.</p>`:''}`;
   else if(S.ph==='end')mid=`<h1>${winner()==='¡Empate!'?'¡Empate!':'Ganó '+h(winner())}</h1>${finalV()}`;
   else if(S.bz){const b=S.bz,t=S.pl.findIndex(p=>p.id===me.team),mineH=b.hit?.id===pid,out=b.out.includes(t);
     const on=S.ph==='open'&&t>=0&&!out;
     mid=`<button id="buzz" class="${mineH?'mine':''}" ${on||mineH?'':'disabled'}>${t<0?'Estás mirando':mineH?'¡Hablá!':S.ph==='hit'?h(b.hit.name)+' responde':out?'Ya probaron':S.ph==='open'?'¡YA!':S.ph==='show'?'Atentos':'Esperá…'}</button><p class="say" style="text-align:center">${S.ph==='show'&&S.last?h('Era '+S.last.a):S.ph==='ask'?'Dedo listo: viene la '+L[b.i]:''}</p>${scoreV()}`}
   else{const p=S.pl[S.cur],my=p.id===me.team;
     mid=`<div class="top"><span class="f" style="color:${p.col}">${my?'¡Juegan ustedes!':'Juega '+h(p.name)}</span><span class="f tm" data-t="${S.cur}">${mmss(rest(S.cur))}</span></div>${my?(S.ph==='play'?'<p>Respondan en voz alta mirando la tele.</p>'+btn('pass','Pasa palabra','pa big" style="min-height:30vh;font:400 34px/1.1 \'Lilita One\',Nunito,sans-serif'):'<p>Prepárense: el reloj todavía no corre.</p>'):S.ph==='var'?'<p>Jugada en revisión…</p>':''}${lastV()}${scoreV()}`}
-  return `<section id="ctl">${headV(me)}${mid}<div style="margin-top:auto;display:grid;gap:8px">${S.mod?`<p class="mod" style="text-align:center">Modera ${h(nameOf(S.mod))}</p>`:''}${take}</div></section>`;
+  return `<section id="ctl">${headV(me)}${mid}<div style="margin-top:auto;display:grid;gap:8px"><p class="mod" style="text-align:center">Modera ${h(nameOf(S.mod)||'la tablet')}</p>${take}</div></section>`;
 }
 function modV(me){
   if(S.ph==='lobby')return setupV();
@@ -3038,15 +3113,16 @@ function render(force){
   const me=mine(),setup=S.ph==='lobby'&&(HOST?cfgOpen:me&&!wantTeam&&isMod());
   const v=HOST?(setup?'set':'tv'):!me||wantTeam?'join':setup?'set':isMod()?'mod':'pl';
   // mientras alguien escribe, solo se redibuja si cambió algo de esa pantalla
-  const g=v==='set'?JSON.stringify([S.cfg.teams.map(t=>t.id),S.cfg.game,S.ps.map(p=>[p.id,p.name,p.team,p.on]),S.own.length]):v==='join'?JSON.stringify([S.cfg.teams,S.ph==='lobby']):'';
-  if((v==='set'||v==='join')&&v===shown&&g===sig&&!force)return sound();
+  const g=v==='set'?JSON.stringify([S.cfg.teams.map(t=>t.id),S.cfg.game,S.ps.map(p=>[p.id,p.name,p.team,p.on]),S.own.length,S.mics]):v==='join'?JSON.stringify([S.cfg.teams,S.ph==='lobby']):'';
+  if((v==='set'||v==='join')&&v===shown&&g===sig&&!force){phoneMic();return sound()}
   const a=document.activeElement,keep=v===shown&&a?.id?{id:a.id,s:a.selectionStart}:null,vals=v===shown&&(v==='set'||v==='join')?[...document.querySelectorAll('#oa,#oc,#ol,#myname')].map(e=>[e.id,e.value]):[],dop=v===shown&&$('#mine')?.open,y=v===shown?scrollY:0;
   shown=v;sig=g;
   $('#app').innerHTML={tv:tvV,set:setupV,join:joinV,mod:()=>modV(me),pl:()=>playerV(me)}[v]();
   for(const[i,x]of vals)if($('#'+i))$('#'+i).value=x;
   if(dop)$('#mine').open=true;
   if(keep){const e=document.getElementById(keep.id);if(e&&e.tagName==='INPUT'){e.focus();try{e.setSelectionRange(keep.s,keep.s)}catch{}}}
-  scrollTo(0,y);place();hue();drawHeard();sound();
+  if(sf&&v==='join'){const e=$('#sv');if(e){e.srcObject=sf;e.play().catch(()=>{})}}else if(sf)sfOff();
+  scrollTo(0,y);place();hue();drawHeard();sound();phoneMic();
 }
 function hue(){
   if(!S?.pl.length||S.ph==='end')return;
@@ -3073,11 +3149,11 @@ document.addEventListener('click',e=>{
   else if(d.game)send('set',{k:'game',v:d.game});
   else if(d.tdel)send('tdel',{id:d.tdel});
   else if(d.odel)send('odel',{id:d.odel});
-  else if(d.team!==undefined){const n=$('#myname').value.trim();if(!n){$('#myname').focus();$('#myname').placeholder='Escribí tu nombre';return}nameD=n;store('name',n);wantTeam=false;send('join',{name:n,team:d.team||null});render(true)}
+  else if(d.team!==undefined){const n=$('#myname').value.trim();if(!n){$('#myname').focus();$('#myname').placeholder='Escribí tu nombre';return}nameD=n;store('name',n);wantTeam=false;send('join',{name:n,team:d.team||null});if(myPic)send('pic',{d:myPic});render(true)}
   else if(d.ui)UI[d.ui]();
 });
 const UI={
-  mic,cam,cfg:()=>{cfgOpen=!cfgOpen;render(true)},qr:()=>{qrOpen=!qrOpen;render(true)},ctl:()=>{ctlHere=!ctlHere;render(true)},peek:()=>{peek=!peek;render(true)},rejoin:()=>{wantTeam=true;render(true)},
+  selfie,pmic:micToggle,mic,cam,cfg:()=>{cfgOpen=!cfgOpen;render(true)},qr:()=>{qrOpen=!qrOpen;render(true)},ctl:()=>{ctlHere=!ctlHere;render(true)},peek:()=>{peek=!peek;render(true)},rejoin:()=>{wantTeam=true;render(true)},
   full:()=>{const D=document;if(D.fullscreenElement)D.exitFullscreen();else (D.documentElement.requestFullscreen?.({navigationUI:'hide'})??Promise.reject()).catch(()=>{net('Este navegador no permite pantalla completa. Probá con el menú de Chrome: “Agregar a la pantalla principal”.');setTimeout(()=>net(''),7000)})},
   own:()=>{const l=$('#ol').value,a=$('#oa').value.trim(),c=$('#oc').value.trim(),m=$('#om');
     if(!a||!c){m.textContent='Falta la respuesta o la definición.';return}
